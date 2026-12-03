@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import * as XLSX from "https://esm.sh/xlsx@0.18.5";
+import PptxGenJS from "https://esm.sh/pptxgenjs@3.12.0";
 
 // ─── SUPABASE CONFIG ──────────────────────────────────────────────────────────
 // 👇 Reemplaza con tus credenciales de Supabase
@@ -855,6 +857,180 @@ function Inventario({inventario,onRefresh,role,toast}){
 }
 
 // ─── REPORTES ─────────────────────────────────────────────────────────────────
+// ── Generador PPT (Modelo B "Reporte limpio") ──
+async function generarPPT(PptxGenJS,{gastos,ingresos,anio,mes}){
+  const NAVY="1A1A2E",GOLD="C9A84C",GREEN="0F6E56",RED="991B1B",TERRA="E8B4A0",GRAY="5A5A6A",HAIR="D0CDD8";
+  const MF=["","Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  const MS=["","Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+  const num=v=>Number(v)||0;
+  const sum=a=>a.reduce((s,x)=>s+num(x.monto),0);
+  const money=v=>(v<0?"-":"")+"$"+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const money0=v=>(v<0?"-":"")+"$"+Math.round(Math.abs(v)).toLocaleString("en-US");
+  const todos=anio==="todos";
+  let gF=gastos.filter(x=>todos||(x.anio===Number(anio)&&(!mes||x.mes===mes)));
+  let iF=ingresos.filter(x=>todos||(x.anio===Number(anio)&&(!mes||x.mes===mes)));
+  let totI=sum(iF),totG=sum(gF),bal=totI-totG;const roi=totG>0?(totI/totG-1)*100:0;
+  const periodo=todos?"Histórico · todos los años":mes?`${MF[mes]} ${anio}`:`Año ${anio}`;
+  const hoy=new Date().toLocaleDateString("es-PA",{day:"numeric",month:"long",year:"numeric"});
+  const colBal=v=>v<0?RED:GREEN;
+  const pres=new PptxGenJS();
+  pres.layout="LAYOUT_16x9"; // 10 x 5.625
+  pres.title="Resumen ejecutivo – Gosh Investment";
+  const F="Calibri";
+  const header=(s,t)=>{
+    s.background={color:"FFFFFF"};
+    s.addText(t,{x:0.6,y:0.35,w:6.6,h:0.5,fontFace:F,fontSize:22,bold:true,color:NAVY,margin:0,isTextBox:true});
+    s.addText("GOSH INVESTMENT",{x:6.6,y:0.4,w:2.8,h:0.4,fontFace:F,fontSize:10,bold:true,color:GRAY,align:"right",charSpacing:3,margin:0,isTextBox:true});
+    s.addShape(pres.shapes.LINE,{x:0.6,y:0.92,w:8.8,h:0,line:{color:NAVY,width:1.5}});
+  };
+  const footer=(s)=>s.addText(`Fuente: módulo Finanzas · ${periodo} · datos al ${hoy}`,{x:0.6,y:5.2,w:8.8,h:0.25,fontFace:F,fontSize:9,color:GRAY,margin:0,isTextBox:true});
+
+  // 1 Portada
+  let s=pres.addSlide(); s.background={color:"FFFFFF"};
+  s.addShape(pres.shapes.RECTANGLE,{x:0,y:0,w:10,h:0.15,fill:{color:GOLD},line:{color:GOLD,width:0}});
+  s.addText("GOSH INVESTMENT",{x:0.7,y:0.6,w:6,h:0.4,fontFace:F,fontSize:13,bold:true,color:NAVY,charSpacing:4,margin:0,isTextBox:true});
+  s.addText("REPORTE DE CIERRE",{x:0.7,y:2.0,w:6,h:0.35,fontFace:F,fontSize:14,color:GRAY,charSpacing:3,margin:0,isTextBox:true});
+  s.addText("Resumen ejecutivo",{x:0.7,y:2.4,w:8.6,h:1.1,fontFace:F,fontSize:54,bold:true,color:NAVY,margin:0,isTextBox:true});
+  s.addShape(pres.shapes.LINE,{x:0.7,y:4.6,w:8.6,h:0,line:{color:HAIR,width:1}});
+  s.addText(periodo,{x:0.7,y:4.75,w:5,h:0.35,fontFace:F,fontSize:14,color:"3A3A4A",margin:0,isTextBox:true});
+  s.addText(hoy,{x:5.3,y:4.75,w:4,h:0.35,fontFace:F,fontSize:14,color:"3A3A4A",align:"right",margin:0,isTextBox:true});
+
+  // 2 Resumen
+  const modC={i:sum(iF.filter(x=>x.modulo==="Cerdos")),g:sum(gF.filter(x=>x.modulo==="Cerdos"))};
+  const modO={i:totI-modC.i,g:totG-modC.g};
+  s=pres.addSlide(); header(s,"Resumen ejecutivo · "+periodo.replace("Histórico · todos los años","Histórico"));
+  const kp=[["INGRESOS",money(totI),GREEN],["GASTOS",money(totG),RED],["BALANCE",money(bal),colBal(bal)],["ROI",(totG>0?roi.toFixed(1)+"%":"—"),colBal(roi)]];
+  kp.forEach((k,i)=>{
+    const y=1.15+i*0.98;
+    s.addText(k[0],{x:0.6,y:y,w:2.6,h:0.25,fontFace:F,fontSize:10,bold:true,color:GRAY,charSpacing:2,margin:0,isTextBox:true});
+    s.addText(k[1],{x:0.6,y:y+0.25,w:2.6,h:0.55,fontFace:F,fontSize:28,bold:true,color:k[2],margin:0,isTextBox:true});
+    if(i<3)s.addShape(pres.shapes.LINE,{x:0.6,y:y+0.88,w:2.6,h:0,line:{color:"E4E2EA",width:0.75}});
+  });
+  s.addText("Ingresos vs. gastos por negocio",{x:3.7,y:1.1,w:5.7,h:0.3,fontFace:F,fontSize:13,bold:true,color:NAVY,margin:0,isTextBox:true});
+  s.addChart(pres.charts.BAR,[
+    {name:"Ingresos",labels:["Cerdos","Ñame y general"],values:[modC.i,modO.i]},
+    {name:"Gastos",labels:["Cerdos","Ñame y general"],values:[modC.g,modO.g]}],
+    {x:3.6,y:1.4,w:5.8,h:2.35,barDir:"col",barGrouping:"clustered",chartColors:[GREEN,TERRA],showLegend:true,legendPos:"t",legendFontSize:10,legendFontFace:F,
+     showValue:true,dataLabelFormatCode:"$#,##0",dataLabelFontSize:10,dataLabelFontFace:F,dataLabelPosition:"outEnd",
+     catAxisLabelFontSize:11,catAxisLabelFontFace:F,catAxisLabelColor:NAVY,valAxisHidden:true,valGridLine:{style:"none"},catGridLine:{style:"none"},barGapWidthPct:60});
+  // composición ingreso
+  const catI={};iF.forEach(x=>{catI[x.categoria||"Otro"]=(catI[x.categoria||"Otro"]||0)+num(x.monto);});
+  const lab=c=>c.replace("Ingresos por ventas (Lechones)","Lechones").replace("Ingresos por ventas (Cerdas Madres)","Cerdas madres").replace("Ingresos por Ñame","Ñame").replace("Ingresos por ","");
+  const comp=Object.entries(catI).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]);
+  const cols=[NAVY,GREEN,GOLD,RED,GRAY];
+  s.addText("Composición del ingreso",{x:3.7,y:3.8,w:5.7,h:0.28,fontFace:F,fontSize:13,bold:true,color:NAVY,margin:0,isTextBox:true});
+  let x0=3.7;const W=5.7;
+  comp.forEach((e,i)=>{const w=Math.max(0.04,W*e[1]/(totI||1));s.addShape(pres.shapes.RECTANGLE,{x:x0,y:4.12,w:w,h:0.22,fill:{color:cols[i%5]},line:{color:"FFFFFF",width:0.5}});x0+=w;});
+  s.addText(comp.map((e,i)=>({text:`${lab(e[0])} ${money0(e[1])} · ${(100*e[1]/(totI||1)).toFixed(1)}%`+(i<comp.length-1?"     ":""),options:{color:cols[i%5]===GOLD?"8A6F1E":cols[i%5]}})),{x:3.7,y:4.42,w:5.7,h:0.5,fontFace:F,fontSize:10,margin:0,valign:"top",isTextBox:true});
+  footer(s);
+
+  // 3 Estado de resultados por categoría
+  s=pres.addSlide(); header(s,"Estado de resultados por categoría");
+  const catG={};gF.forEach(x=>{catG[x.categoria||"Otro"]=(catG[x.categoria||"Otro"]||0)+num(x.monto);});
+  const gs=Object.entries(catG).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]);
+  const top=gs.slice(0,8);const rest=gs.slice(8).reduce((a,e)=>a+e[1],0);if(rest>0)top.push(["Otras categorías",rest]);
+  s.addText("Gastos por categoría",{x:0.6,y:1.1,w:4.6,h:0.3,fontFace:F,fontSize:13,bold:true,color:NAVY,margin:0,isTextBox:true});
+  if(top.length){
+    const r=top.slice().reverse();
+    s.addChart(pres.charts.BAR,[{name:"Gastos",labels:r.map(e=>e[0].length>30?e[0].slice(0,28)+"…":e[0]),values:r.map(e=>e[1])}],
+      {x:0.5,y:1.4,w:5.2,h:3.7,barDir:"bar",chartColors:[TERRA],showLegend:false,showValue:true,dataLabelFormatCode:"$#,##0",dataLabelFontSize:9,dataLabelFontFace:F,dataLabelPosition:"outEnd",
+       catAxisLabelFontSize:9,catAxisLabelFontFace:F,catAxisLabelColor:NAVY,valAxisHidden:true,valGridLine:{style:"none"},catGridLine:{style:"none"},barGapWidthPct:40});
+  }
+  s.addText("Ingresos por categoría",{x:6.0,y:1.1,w:3.4,h:0.3,fontFace:F,fontSize:13,bold:true,color:NAVY,margin:0,isTextBox:true});
+  const rows=comp.map(e=>[{text:lab(e[0]),options:{fontFace:F,fontSize:11,color:NAVY}},{text:money(e[1]),options:{fontFace:F,fontSize:11,bold:true,color:GREEN,align:"right"}}]);
+  rows.push([{text:"Total",options:{fontFace:F,fontSize:11,bold:true,color:NAVY,border:[{type:"solid",pt:1,color:NAVY},null,null,null]}},{text:money(totI),options:{fontFace:F,fontSize:11,bold:true,color:GREEN,align:"right",border:[{type:"solid",pt:1,color:NAVY},null,null,null]}}]);
+  s.addTable(rows,{x:6.0,y:1.45,w:3.4,colW:[1.9,1.5],border:{type:"none"},rowH:0.3});
+  footer(s);
+
+  // 4 Tendencia
+  s=pres.addSlide();
+  let tl=[],ti=[],tg=[],title;
+  if(todos){
+    const ys=[...new Set([...gastos,...ingresos].map(x=>x.anio))].filter(Boolean).sort();
+    tl=ys.map(String);ti=ys.map(y=>sum(ingresos.filter(x=>x.anio===y)));tg=ys.map(y=>sum(gastos.filter(x=>x.anio===y)));title="Tendencia anual";
+  }else if(!mes){
+    for(let m=1;m<=12;m++){tl.push(MS[m]);ti.push(sum(ingresos.filter(x=>x.anio===Number(anio)&&x.mes===m)));tg.push(sum(gastos.filter(x=>x.anio===Number(anio)&&x.mes===m)));}
+    title="Tendencia mensual "+anio;
+  }else{
+    // mes: últimos 6 meses terminando en el mes elegido
+    for(let k=5;k>=0;k--){let m=mes-k,y=Number(anio);if(m<1){m+=12;y--;}tl.push(MS[m]+"'"+String(y).slice(2));ti.push(sum(ingresos.filter(x=>x.anio===y&&x.mes===m)));tg.push(sum(gastos.filter(x=>x.anio===y&&x.mes===m)));}
+    title="Últimos 6 meses";
+  }
+  header(s,title);
+  if(tl.length){
+    s.addChart(pres.charts.BAR,[{name:"Ingresos",labels:tl,values:ti},{name:"Gastos",labels:tl,values:tg}],
+     {x:0.5,y:1.1,w:(mes?5.6:9),h:3.95,barDir:"col",barGrouping:"clustered",chartColors:[GREEN,TERRA],showLegend:true,legendPos:"t",legendFontSize:10,legendFontFace:F,
+      showValue:tl.length<=6,dataLabelFormatCode:"$#,##0",dataLabelFontSize:9,dataLabelFontFace:F,dataLabelPosition:"outEnd",
+      catAxisLabelFontSize:10,catAxisLabelFontFace:F,catAxisLabelColor:NAVY,valAxisLabelFontSize:9,valAxisLabelFontFace:F,valAxisLabelColor:GRAY,valAxisLabelFormatCode:"$#,##0",
+      valGridLine:{color:"E4E2EA",size:0.5},catGridLine:{style:"none"},barGapWidthPct:60});
+  }
+  if(mes){
+    s.addText("Principales movimientos",{x:6.4,y:1.1,w:3.0,h:0.3,fontFace:F,fontSize:13,bold:true,color:NAVY,margin:0,isTextBox:true});
+    const mv=[...iF.map(x=>({d:x.descripcion||x.categoria,v:num(x.monto)})).sort((a,b)=>b.v-a.v).slice(0,3),...gF.map(x=>({d:x.descripcion||x.categoria,v:-num(x.monto)})).sort((a,b)=>a.v-b.v).slice(0,3)];
+    const t=mv.map(m=>[{text:(m.d||"").slice(0,34),options:{fontFace:F,fontSize:9,color:NAVY}},{text:money0(m.v),options:{fontFace:F,fontSize:10,bold:true,color:m.v<0?RED:GREEN,align:"right"}}]);
+    if(t.length)s.addTable(t,{x:6.4,y:1.45,w:3.0,colW:[2.0,1.0],border:{type:"solid",pt:0.5,color:"E4E2EA"},rowH:0.38});
+  }
+  footer(s);
+
+  // 5 Socios
+  const SO=["Roberto","Richard","Puercos","Ñames"];
+  const sd=SO.map(n=>[n,sum(gF.filter(x=>x.pagado_por===n))]);
+  const sTot=sd.reduce((a,e)=>a+e[1],0);
+  if(sTot>0){
+    s=pres.addSlide(); header(s,"Aportaciones por socio");
+    s.addChart(pres.charts.DOUGHNUT,[{name:"Aportes",labels:sd.filter(e=>e[1]>0).map(e=>e[0]),values:sd.filter(e=>e[1]>0).map(e=>e[1])}],
+      {x:0.6,y:1.2,w:4.4,h:3.8,chartColors:[NAVY,GREEN,GOLD,TERRA],holeSize:55,showLegend:true,legendPos:"b",legendFontSize:10,legendFontFace:F,showPercent:true,showValue:false,dataLabelColor:"FFFFFF",dataLabelFontSize:10,dataLabelFontFace:F});
+    const sr=sd.map(e=>[{text:e[0],options:{fontFace:F,fontSize:12,color:NAVY}},{text:money(e[1]),options:{fontFace:F,fontSize:12,bold:true,color:NAVY,align:"right"}},{text:sTot>0?(100*e[1]/sTot).toFixed(1)+"%":"—",options:{fontFace:F,fontSize:12,color:GRAY,align:"right"}}]);
+    sr.push([{text:"Total pagado por socios",options:{fontFace:F,fontSize:12,bold:true,color:NAVY,border:[{type:"solid",pt:1,color:NAVY},null,null,null]}},{text:money(sTot),options:{fontFace:F,fontSize:12,bold:true,color:NAVY,align:"right",border:[{type:"solid",pt:1,color:NAVY},null,null,null]}},{text:"",options:{border:[{type:"solid",pt:1,color:NAVY},null,null,null]}}]);
+    s.addTable(sr,{x:5.4,y:1.6,w:4.0,colW:[2.0,1.2,0.8],border:{type:"none"},rowH:0.42});
+    footer(s);
+  }
+
+  // 6-7 Estado de resultados (P&L) — total y por columnas (meses o años)
+  const gcat=c=>/^Alimento/.test(c||"")?"Alimento":(c||"Otro");
+  const icat=c=>(c||"Otro");
+  const plSlide=(titulo,colLabels,colFilter,compact)=>{
+    const n=colLabels.length;
+    const pick=(arr,k)=>arr.filter(x=>colFilter(x,k));
+    const agg=(arr,fc)=>{const cats={};arr.forEach(x=>{const c=fc(x.categoria);cats[c]=cats[c]||new Array(n).fill(0);for(let k=0;k<n;k++)if(colFilter(x,k))cats[c][k]+=num(x.monto);});return Object.entries(cats).map(([c,v])=>({c,v,t:v.reduce((a,b)=>a+b,0)})).filter(r=>r.t!==0).sort((a,b)=>b.t-a.t);};
+    const ir=agg(iF,icat),gr=agg(gF,gcat);
+    const colI=colLabels.map((_,k)=>pick(iF,k).reduce((s,x)=>s+num(x.monto),0)),colG=colLabels.map((_,k)=>pick(gF,k).reduce((s,x)=>s+num(x.monto),0));
+    const fs=compact?7:10,fm=v=>v===0?"—":(compact?money0(v):money(v));
+    const W=compact?[1.9]:[3.6];const cw=compact?(8.8-1.9-0.85)/n:(8.8-3.6-1.6)/Math.max(n,1);
+    const hd=(t,al)=>({text:t,options:{fontFace:F,fontSize:fs,bold:true,color:"FFFFFF",fill:{color:NAVY},align:al||"right"}});
+    const rows=[[hd("CONCEPTO","left"),...colLabels.map(l=>hd(l)),hd("TOTAL")]];
+    const sec=(t,bg,col)=>rows.push([{text:t,options:{fontFace:F,fontSize:fs,bold:true,color:col,fill:{color:bg}}},...new Array(n+1).fill(0).map(()=>({text:"",options:{fill:{color:bg}}}))]);
+    const line=(r,col)=>rows.push([{text:r.c.length>34?r.c.slice(0,32)+"…":r.c,options:{fontFace:F,fontSize:fs,color:NAVY}},...r.v.map(v=>({text:fm(v),options:{fontFace:F,fontSize:fs,color:v===0?"B0AEB8":col,align:"right"}})),{text:fm(r.t),options:{fontFace:F,fontSize:fs,bold:true,color:col,align:"right",fill:{color:"F7F5EF"}}}]);
+    const tot=(t,arr,sumv,col,bg)=>rows.push([{text:t,options:{fontFace:F,fontSize:fs,bold:true,color:NAVY,fill:{color:bg}}},...arr.map(v=>({text:fm(v),options:{fontFace:F,fontSize:fs,bold:true,color:col,align:"right",fill:{color:bg}}})),{text:fm(sumv),options:{fontFace:F,fontSize:fs,bold:true,color:col,align:"right",fill:{color:bg}}}]);
+    sec("▲ INGRESOS","F6EBC8",NAVY);ir.forEach(r=>line(r,NAVY));tot("Total Ingresos",colI,totI,GREEN,"F3F1EA");
+    sec("▼ GASTOS","FBE7E7",RED);gr.forEach(r=>line(r,RED));tot("Total Gastos",colG,totG,RED,"F8E9E9");
+    tot("BALANCE",colI.map((v,k)=>v-colG[k]),bal,bal<0?RED:GREEN,"E8EEEC");
+    const sl=pres.addSlide();header(sl,titulo);
+    const rh=Math.min(0.26,3.95/rows.length);
+    sl.addTable(rows,{x:0.6,y:1.1,w:8.8,colW:[compact?1.9:3.6,...new Array(n).fill(cw),compact?0.85:1.6],border:{type:"solid",pt:0.5,color:"E4E2EA"},rowH:rh,margin:[0,0.05,0,0.05],valign:"middle"});
+    footer(sl);
+  };
+  // a) Total del período
+  plSlide("Estado de resultados (P&L) · "+(todos?"Histórico":mes?MF[mes]+" "+anio:anio),["TOTAL"],()=>true,false);
+  // b) Detalle por columnas: meses del año (o años en el histórico)
+  if(todos){
+    const ys=[...new Set([...gastos,...ingresos].map(x=>x.anio))].filter(Boolean).sort();
+    if(ys.length>1)plSlide("P&L por año",ys.map(String),(x,k)=>x.anio===ys[k],false);
+  }else{
+    const iA=ingresos.filter(x=>x.anio===Number(anio)),gA=gastos.filter(x=>x.anio===Number(anio));
+    if(mes){/* usar el año completo en el detalle */}
+    const sv=[iF,gF];
+    iF=iA;gF=gA;
+    const _i=totI,_g=totG;
+    totI=sum(iA);totG=sum(gA);bal=totI-totG;
+    plSlide("Estado de resultados (P&L) · "+anio+" por mes",MS.slice(1),(x,k)=>x.mes===k+1,true);
+    totI=_i;totG=_g;bal=totI-totG;iF=sv[0];gF=sv[1];
+  }
+  const nombre=todos?"Historico":mes?`${MF[mes]}-${anio}`:`Anual-${anio}`;
+  return {pres,fileName:`Resumen-ejecutivo-${nombre}.pptx`};
+}
+
+
 function Reportes({gastos,ingresos}){
   const [anio,setAnio]=useState("todos");
   const [tabR,setTabR]=useState("pl"); // pl | indicadores | tendencia | socios | categorias
@@ -943,7 +1119,6 @@ function Reportes({gastos,ingresos}){
     const balHist=tIHist-tGHist;
     const roiMes=tGMes>0?((tIMes/tGMes-1)*100).toFixed(2):0;
     const roiHist=tGHist>0?((tIHist/tGHist-1)*100).toFixed(2):0;
-
     const catIngMes={};iMes.forEach(x=>{catIngMes[x.categoria]=(catIngMes[x.categoria]||0)+Number(x.monto);});
     const catGasMes={};gMes.forEach(x=>{catGasMes[x.categoria]=(catGasMes[x.categoria]||0)+Number(x.monto);});
     const catIngHist={};ingresos.forEach(x=>{catIngHist[x.categoria]=(catIngHist[x.categoria]||0)+Number(x.monto);});
@@ -953,77 +1128,110 @@ function Reportes({gastos,ingresos}){
     const socHist={Roberto:0,Richard:0,Puercos:0,"Ñames":0};
     gastos.forEach(g=>{if(g.pagado_por&&socHist[g.pagado_por]!==undefined)socHist[g.pagado_por]+=Number(g.monto);});
 
-    const esc=v=>`"${String(v).replace(/"/g,'\"')}"`;
-    const rows=[];
-    rows.push(["FINCA NAVAS — INFORME EJECUTIVO DE CIERRE"]);
-    rows.push([`Período: ${mesLabel}`]);
-    rows.push([`Generado: ${hoy.toLocaleDateString("es-PA")}`]);
-    rows.push([]);
-    // KPIs período
-    rows.push(["=== RESUMEN "+mesLabel.toUpperCase()+" ==="]);
-    rows.push(["Concepto","Monto"]);
-    rows.push(["Ingresos",tIMes]);
-    rows.push(["Gastos",tGMes]);
-    rows.push(["Balance",balMes]);
-    rows.push(["ROI (%)",roiMes]);
-    rows.push([]);
-    // P&L Período
-    rows.push(["=== P&L "+mesLabel.toUpperCase()+" ==="]);
-    rows.push(["Categoría","Tipo","Monto"]);
-    Object.entries(catIngMes).forEach(([c,v])=>rows.push([c,"Ingreso",v]));
-    rows.push(["TOTAL INGRESOS","",tIMes]);
-    Object.entries(catGasMes).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>rows.push([c,"Gasto",v]));
-    rows.push(["TOTAL GASTOS","",tGMes]);
-    rows.push(["RESULTADO NETO","",balMes]);
-    rows.push([]);
-    // KPIs histórico
-    rows.push(["=== RESUMEN HISTÓRICO ACUMULADO ==="]);
-    rows.push(["Concepto","Monto"]);
-    rows.push(["Ingresos Histórico",tIHist]);
-    rows.push(["Gastos Histórico",tGHist]);
-    rows.push(["Balance Histórico",balHist]);
-    rows.push(["ROI Histórico (%)",roiHist]);
-    rows.push([]);
-    // P&L Histórico
-    rows.push(["=== P&L HISTÓRICO COMPLETO ==="]);
-    rows.push(["Categoría","Tipo","Monto"]);
-    Object.entries(catIngHist).forEach(([c,v])=>rows.push([c,"Ingreso",v]));
-    rows.push(["TOTAL INGRESOS","",tIHist]);
-    Object.entries(catGasHist).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>rows.push([c,"Gasto",v]));
-    rows.push(["TOTAL GASTOS","",tGHist]);
-    rows.push(["RESULTADO NETO","",balHist]);
-    rows.push([]);
-    // Comparativo
-    if(mes){
-      rows.push(["=== COMPARATIVO: "+mesLabel.toUpperCase()+" vs HISTÓRICO ==="]);
-      rows.push(["Concepto",mesLabel,"Histórico","Diferencia"]);
-      rows.push(["Ingresos",tIMes,tIHist,tIMes-tIHist]);
-      rows.push(["Gastos",tGMes,tGHist,tGMes-tGHist]);
-      rows.push(["Balance",balMes,balHist,balMes-balHist]);
-      rows.push(["ROI (%)",roiMes,roiHist,(Number(roiMes)-Number(roiHist)).toFixed(2)]);
-      rows.push([]);
-    }
-    // Socios
-    rows.push(["=== APORTACIONES POR SOCIO / NEGOCIO ==="]);
-    rows.push(["Fuente",mesLabel,"Histórico"]);
-    Object.entries(socHist).forEach(([s,vh])=>rows.push([s,socMes[s]||0,vh]));
-    rows.push([]);
-    // Detalle gastos
-    rows.push(["=== DETALLE GASTOS "+mesLabel.toUpperCase()+" ==="]);
-    rows.push(["Fecha","Categoría","Descripción","Módulo","Pagado por","Monto"]);
-    gMes.forEach(g=>rows.push([g.fecha,g.categoria,g.descripcion||"—",g.modulo||"—",g.pagado_por||"—",Number(g.monto)]));
-    rows.push([]);
-    // Detalle ingresos
-    rows.push(["=== DETALLE INGRESOS "+mesLabel.toUpperCase()+" ==="]);
-    rows.push(["Fecha","Categoría","Descripción","Módulo","Monto"]);
-    iMes.forEach(i=>rows.push([i.fecha,i.categoria,i.descripcion||"—",i.modulo||"—",Number(i.monto)]));
+    const wb=XLSX.utils.book_new();
 
-    const csv="\uFEFF"+rows.map(r=>r.map(c=>typeof c==="number"?c:esc(c||"\u2014")).join(",")).join("\n");
-    const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
-    const url=URL.createObjectURL(blob);
-    const a=document.createElement("a");
-    a.href=url;a.download=`FincaNavas_Cierre_${mesLabel.replace(" ","_")}.csv`;
-    a.click();URL.revokeObjectURL(url);
+    // ── HOJA 1: RESUMEN ──────────────────────────────────────────────────────
+    const wsResumen=[];
+    wsResumen.push(["FINCA NAVAS — INFORME EJECUTIVO DE CIERRE",""]);
+    wsResumen.push([`Período: ${mesLabel}`,""]);
+    wsResumen.push([`Generado: ${hoy.toLocaleDateString("es-PA")}`,""]);
+    wsResumen.push(["",""]);
+    wsResumen.push(["RESUMEN — "+mesLabel.toUpperCase(),""]);
+    wsResumen.push(["Concepto","Monto ($)"]);
+    wsResumen.push(["Ingresos",tIMes]);
+    wsResumen.push(["Gastos",tGMes]);
+    wsResumen.push(["Balance",balMes]);
+    wsResumen.push(["ROI (%)",Number(roiMes)]);
+    wsResumen.push(["",""]);
+    if(mes){
+      wsResumen.push(["COMPARATIVO: "+mesLabel.toUpperCase()+" vs HISTÓRICO",""]);
+      wsResumen.push(["Concepto",mesLabel,"Histórico","Diferencia"]);
+      wsResumen.push(["Ingresos",tIMes,tIHist,tIMes-tIHist]);
+      wsResumen.push(["Gastos",tGMes,tGHist,tGMes-tGHist]);
+      wsResumen.push(["Balance",balMes,balHist,balMes-balHist]);
+      wsResumen.push(["ROI (%)",Number(roiMes),Number(roiHist),""]);
+      wsResumen.push(["",""]);
+    }
+    wsResumen.push(["APORTACIONES POR SOCIO / NEGOCIO",""]);
+    wsResumen.push(["Fuente",mesLabel,"Histórico"]);
+    Object.entries(socHist).forEach(([s,vh])=>wsResumen.push([s,socMes[s]||0,vh]));
+    const shResumen=XLSX.utils.aoa_to_sheet(wsResumen);
+    shResumen["!cols"]=[{wch:38},{wch:16},{wch:16},{wch:16}];
+    XLSX.utils.book_append_sheet(wb,shResumen,"Resumen");
+
+    // ── HOJA 2: P&L ──────────────────────────────────────────────────────────
+    const wsPL=[];
+    wsPL.push(["ESTADO DE RESULTADOS (P&L) — "+mesLabel.toUpperCase()]);
+    wsPL.push([""]);
+    wsPL.push(["Concepto","Tipo","Monto ($)"]);
+    Object.entries(catIngMes).forEach(([c,v])=>wsPL.push([c,"Ingreso",v]));
+    wsPL.push(["TOTAL INGRESOS","",tIMes]);
+    wsPL.push([""]);
+    Object.entries(catGasMes).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>wsPL.push([c,"Gasto",v]));
+    wsPL.push(["TOTAL GASTOS","",tGMes]);
+    wsPL.push([""]);
+    wsPL.push(["RESULTADO NETO","",balMes]);
+    if(mes){
+      wsPL.push([""]);
+      wsPL.push(["P&L HISTÓRICO COMPLETO"]);
+      wsPL.push([""]);
+      wsPL.push(["Concepto","Tipo","Monto ($)"]);
+      Object.entries(catIngHist).forEach(([c,v])=>wsPL.push([c,"Ingreso",v]));
+      wsPL.push(["TOTAL INGRESOS","",tIHist]);
+      wsPL.push([""]);
+      Object.entries(catGasHist).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>wsPL.push([c,"Gasto",v]));
+      wsPL.push(["TOTAL GASTOS","",tGHist]);
+      wsPL.push([""]);
+      wsPL.push(["RESULTADO NETO HISTÓRICO","",balHist]);
+    }
+    const shPL=XLSX.utils.aoa_to_sheet(wsPL);
+    shPL["!cols"]=[{wch:42},{wch:12},{wch:16}];
+    XLSX.utils.book_append_sheet(wb,shPL,"P&L");
+
+    // ── HOJA 3: DETALLE GASTOS ────────────────────────────────────────────────
+    const wsGastos=[["DETALLE DE GASTOS — "+mesLabel.toUpperCase()],[""],
+      ["Fecha","Categoría","Descripción","Módulo","Pagado por","Monto ($)"]];
+    gMes.slice().sort((a,b)=>a.fecha>b.fecha?-1:1)
+        .forEach(g=>wsGastos.push([g.fecha,g.categoria,g.descripcion||"—",g.modulo||"—",g.pagado_por||"—",Number(g.monto)]));
+    wsGastos.push(["","","","","TOTAL",tGMes]);
+    const shGastos=XLSX.utils.aoa_to_sheet(wsGastos);
+    shGastos["!cols"]=[{wch:12},{wch:32},{wch:40},{wch:12},{wch:14},{wch:12}];
+    XLSX.utils.book_append_sheet(wb,shGastos,"Detalle Gastos");
+
+    // ── HOJA 4: DETALLE INGRESOS ──────────────────────────────────────────────
+    const wsIngresos=[["DETALLE DE INGRESOS — "+mesLabel.toUpperCase()],[""],
+      ["Fecha","Categoría","Descripción","Módulo","Monto ($)"]];
+    iMes.slice().sort((a,b)=>a.fecha>b.fecha?-1:1)
+        .forEach(i=>wsIngresos.push([i.fecha,i.categoria,i.descripcion||"—",i.modulo||"—",Number(i.monto)]));
+    wsIngresos.push(["","","","TOTAL",tIMes]);
+    const shIngresos=XLSX.utils.aoa_to_sheet(wsIngresos);
+    shIngresos["!cols"]=[{wch:12},{wch:32},{wch:40},{wch:12},{wch:12}];
+    XLSX.utils.book_append_sheet(wb,shIngresos,"Detalle Ingresos");
+
+    // ── HOJA 5: DATOS PARA GRÁFICOS ───────────────────────────────────────────
+    const mesesConDatos=[...new Set([...gastos,...ingresos].map(x=>x.anio*100+x.mes))].sort();
+    const wsChart=[["Evolución Mensual — Datos para Gráficos"],[""],
+      ["Mes","Ingresos ($)","Gastos ($)","Balance ($)"]];
+    mesesConDatos.forEach(ym=>{
+      const y=Math.floor(ym/100),m=ym%100;
+      const etiq=`${MESES_FULL[m]} ${y}`;
+      const ing=ingresos.filter(x=>x.anio===y&&x.mes===m).reduce((s,x)=>s+Number(x.monto),0);
+      const gas=gastos.filter(x=>x.anio===y&&x.mes===m).reduce((s,x)=>s+Number(x.monto),0);
+      wsChart.push([etiq,ing,gas,ing-gas]);
+    });
+    wsChart.push([""]);
+    wsChart.push(["Distribución Gastos (Histórico)",""]);
+    wsChart.push(["Categoría","Monto ($)"]);
+    Object.entries(catGasHist).sort((a,b)=>b[1]-a[1]).forEach(([c,v])=>wsChart.push([c,v]));
+    wsChart.push([""]);
+    wsChart.push(["Distribución Ingresos (Histórico)",""]);
+    wsChart.push(["Categoría","Monto ($)"]);
+    Object.entries(catIngHist).forEach(([c,v])=>wsChart.push([c,v]));
+    const shChart=XLSX.utils.aoa_to_sheet(wsChart);
+    shChart["!cols"]=[{wch:20},{wch:14},{wch:14},{wch:14}];
+    XLSX.utils.book_append_sheet(wb,shChart,"Datos Gráficos");
+
+    XLSX.writeFile(wb,`FincaNavas_Cierre_${mesLabel.replace(/ /g,"_")}.xlsx`);
   };
 
   return <div>
@@ -1038,6 +1246,12 @@ function Reportes({gastos,ingresos}){
           {["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((m,i)=><option key={i} value={i+1}>{m}</option>)}
         </select>}
         <button className="btn btn-o btn-sm" onClick={()=>exportarExcel(null,null)} style={{borderColor:G.gold,color:G.gold}}>📊 Histórico Excel</button>
+        {anio!=="todos"&&<select style={{padding:"5px 10px",borderRadius:8,border:`1.5px solid ${G.g300}`,fontSize:12,fontFamily:"DM Sans,sans-serif"}} onChange={async e=>{const v=e.target.value;e.target.value="";if(!v)return;try{const r=await generarPPT(PptxGenJS,{gastos,ingresos,anio,mes:v==="anual"?null:Number(v)});await r.pres.writeFile({fileName:r.fileName});}catch(err){alert("Error generando PPT: "+err.message);}}} defaultValue="">
+          <option value="">📽️ Descargar PPT...</option>
+          <option value="anual">Resumen anual {anio}</option>
+          {["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((m,i)=><option key={i} value={i+1}>{m}</option>)}
+        </select>}
+        <button className="btn btn-o btn-sm" onClick={async()=>{try{const r=await generarPPT(PptxGenJS,{gastos,ingresos,anio:"todos",mes:null});await r.pres.writeFile({fileName:r.fileName});}catch(err){alert("Error generando PPT: "+err.message);}}} style={{borderColor:G.gold,color:G.gold}}>📽️ Histórico PPT</button>
       </div>
     </div>
 
@@ -1788,7 +2002,8 @@ function CerdosModule({role,toast,userId,userName,onRefreshAll}){
 
 
   const openEdit=(tipo,item)=>{setEditItem({tipo,...item});setForm({...item});setModal("edit_"+tipo);};
-  const openNew=(tipo,defaults={})=>{setForm({...defaults});setModal("new_"+tipo);};
+  const nextCodigoCerda=()=>{ const nums=cerdas.map(c=>{const m=(c.codigo||"").match(/^C-(\d+)$/i);return m?parseInt(m[1],10):0;}).filter(n=>n>0); const next=nums.length>0?Math.max(...nums)+1:1; return "C-"+String(next).padStart(3,"0"); };
+  const openNew=(tipo,defaults={})=>{ const extra=tipo==="cerda"?{codigo:nextCodigoCerda()}:{}; setForm({...extra,...defaults}); setModal("new_"+tipo); };
 
   if(loading)return <Loading msg="Cargando datos porcinos..." onRetry={()=>fetchPorcino()}/>;
 
